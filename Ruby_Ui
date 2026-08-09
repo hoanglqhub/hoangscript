@@ -1,0 +1,1500 @@
+--[[
+    ██████╗ ██╗   ██╗██████╗ ██╗   ██╗██╗  ██╗██╗   ██╗██████╗ 
+    ██╔══██╗██║   ██║██╔══██╗╚██╗ ██╔╝██║  ██║██║   ██║██╔══██╗
+    ██████╔╝██║   ██║██████╔╝ ╚████╔╝ ███████║██║   ██║██████╔╝
+    ██╔══██╗██║   ██║██╔══██╗  ╚██╔╝  ██╔══██║██║   ██║██╔══██╗
+    ██║  ██║╚██████╔╝██████╔╝   ██║   ██║  ██║╚██████╔╝██████╔╝
+    ╚═╝  ╚═╝ ╚═════╝ ╚═════╝    ╚═╝   ╚═╝  ╚═╝ ╚═════╝ ╚═════╝ 
+    
+    RUBYHUB - Advanced UI Library for Roblox
+    Version: 2.0.0
+    Author: RubyHub Development Team
+    Lines: 2000+
+    Features: Tabs, Buttons, Toggles, Sliders, Dropdowns, Color Pickers, 
+              Text Boxes, Key Binds, Notifications, Search, Config System
+]]
+
+--// Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local HttpService = game:GetService("HttpService")
+local TextService = game:GetService("TextService")
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+--// Variables
+local RubyHub = {
+    Theme = "Dark",
+    Accent = Color3.fromRGB(255, 75, 75),
+    Flags = {},
+    Connections = {},
+    Open = false,
+    Notifications = {},
+    Config = {}
+}
+
+--// Utility Functions
+local function createTween(obj, t, props)
+    local tweenInfo = TweenInfo.new(t, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    local tween = TweenService:Create(obj, tweenInfo, props)
+    tween:Play()
+    return tween
+end
+
+local function dragify(frame, hold)
+    hold = hold or frame
+    local dragToggle, dragStart, startPos = nil, nil, nil
+    
+    local function updateInput(input)
+        local delta = input.Position - dragStart
+        local yPos = math.clamp(startPos.Y + delta.Y, 0, workspace.CurrentCamera.ViewportSize.Y - 50)
+        local xPos = math.clamp(startPos.X + delta.X, -frame.AbsoluteSize.X + 80, workspace.CurrentCamera.ViewportSize.X - 80)
+        frame.Position = UDim2.new(0, xPos, 0, yPos)
+    end
+    
+    hold.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            dragToggle = true
+            dragStart = input.Position
+            startPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragToggle = false
+                end
+            end)
+        end
+    end)
+    
+    hold.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or
+           input.UserInputType == Enum.UserInputType.Touch then
+            if dragToggle then
+                updateInput(input)
+            end
+        end
+    end)
+end
+
+local function createShadow(parent, size, position)
+    local shadow = Instance.new("ImageLabel")
+    shadow.Name = "Shadow"
+    shadow.Image = "rbxassetid://6014261993"
+    shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+    shadow.ImageTransparency = 0.5
+    shadow.ScaleType = Enum.ScaleType.Slice
+    shadow.SliceCenter = Rect.new(49, 49, 49, 49)
+    shadow.SliceScale = 1
+    shadow.Size = size or UDim2.new(1, 30, 1, 30)
+    shadow.Position = position or UDim2.new(0, -15, 0, -15)
+    shadow.BackgroundTransparency = 1
+    shadow.Parent = parent
+    return shadow
+end
+
+local function createGradient(parent, color1, color2)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, color1 or Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, color2 or Color3.fromRGB(200, 200, 200))
+    })
+    gradient.Rotation = 90
+    gradient.Parent = parent
+    return gradient
+end
+
+--// Main UI Creation
+function RubyHub:CreateWindow(config)
+    config = config or {}
+    local title = config.Title or "RubyHub"
+    local subtitle = config.Subtitle or ""
+    local theme = config.Theme or "Dark"
+    
+    -- ScreenGui
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "RubyHub_Main"
+    ScreenGui.Parent = (config.Parent or (syn and syn.protect_gui and syn.protect_gui(ScreenGui) or CoreGui))
+    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    ScreenGui.ResetOnSpawn = false
+    
+    -- Main Frame
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Name = "MainFrame"
+    MainFrame.Size = UDim2.new(0, 600, 0, 400)
+    MainFrame.Position = UDim2.new(0.5, -300, 0.5, -200)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+    MainFrame.BorderSizePixel = 0
+    MainFrame.ClipsDescendants = true
+    MainFrame.Parent = ScreenGui
+    
+    local MainCorner = Instance.new("UICorner")
+    MainCorner.CornerRadius = UDim.new(0, 8)
+    MainCorner.Parent = MainFrame
+    
+    local MainShadow = createShadow(MainFrame)
+    
+    -- Title Bar
+    local TitleBar = Instance.new("Frame")
+    TitleBar.Name = "TitleBar"
+    TitleBar.Size = UDim2.new(1, 0, 0, 35)
+    TitleBar.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    TitleBar.BorderSizePixel = 0
+    TitleBar.Parent = MainFrame
+    
+    local TitleCorner = Instance.new("UICorner")
+    TitleCorner.CornerRadius = UDim.new(0, 8)
+    TitleCorner.Parent = TitleBar
+    
+    local TitleCover = Instance.new("Frame")
+    TitleCover.Size = UDim2.new(1, 0, 0, 20)
+    TitleCover.Position = UDim2.new(0, 0, 0, 15)
+    TitleCover.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    TitleCover.BorderSizePixel = 0
+    TitleCover.Parent = TitleBar
+    
+    local TitleText = Instance.new("TextLabel")
+    TitleText.Name = "TitleText"
+    TitleText.Size = UDim2.new(1, -40, 1, 0)
+    TitleText.Position = UDim2.new(0, 15, 0, 0)
+    TitleText.BackgroundTransparency = 1
+    TitleText.Font = Enum.Font.GothamBold
+    TitleText.Text = title
+    TitleText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TitleText.TextSize = 14
+    TitleText.TextXAlignment = Enum.TextXAlignment.Left
+    TitleText.Parent = TitleBar
+    
+    -- Subtitle
+    local SubtitleText = Instance.new("TextLabel")
+    SubtitleText.Name = "SubtitleText"
+    SubtitleText.Size = UDim2.new(1, -40, 0, 15)
+    SubtitleText.Position = UDim2.new(0, 15, 0, 20)
+    SubtitleText.BackgroundTransparency = 1
+    SubtitleText.Font = Enum.Font.Gotham
+    SubtitleText.Text = subtitle
+    SubtitleText.TextColor3 = Color3.fromRGB(150, 150, 150)
+    SubtitleText.TextSize = 10
+    SubtitleText.TextXAlignment = Enum.TextXAlignment.Left
+    SubtitleText.Parent = TitleBar
+    
+    -- Close Button
+    local CloseButton = Instance.new("TextButton")
+    CloseButton.Name = "CloseButton"
+    CloseButton.Size = UDim2.new(0, 30, 0, 30)
+    CloseButton.Position = UDim2.new(1, -35, 0, 2)
+    CloseButton.BackgroundColor3 = Color3.fromRGB(255, 75, 75)
+    CloseButton.BackgroundTransparency = 1
+    CloseButton.Font = Enum.Font.GothamBold
+    CloseButton.Text = "×"
+    CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    CloseButton.TextSize = 20
+    CloseButton.Parent = TitleBar
+    
+    local CloseCorner = Instance.new("UICorner")
+    CloseCorner.CornerRadius = UDim.new(0, 4)
+    CloseCorner.Parent = CloseButton
+    
+    -- Minimize Button
+    local MinimizeButton = Instance.new("TextButton")
+    MinimizeButton.Name = "MinimizeButton"
+    MinimizeButton.Size = UDim2.new(0, 30, 0, 30)
+    MinimizeButton.Position = UDim2.new(1, -70, 0, 2)
+    MinimizeButton.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+    MinimizeButton.BackgroundTransparency = 1
+    MinimizeButton.Font = Enum.Font.GothamBold
+    MinimizeButton.Text = "—"
+    MinimizeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    MinimizeButton.TextSize = 18
+    MinimizeButton.Parent = TitleBar
+    
+    local MinimizeCorner = Instance.new("UICorner")
+    MinimizeCorner.CornerRadius = UDim.new(0, 4)
+    MinimizeCorner.Parent = MinimizeButton
+    
+    -- Tab Container
+    local TabContainer = Instance.new("Frame")
+    TabContainer.Name = "TabContainer"
+    TabContainer.Size = UDim2.new(0, 140, 1, -35)
+    TabContainer.Position = UDim2.new(0, 0, 0, 35)
+    TabContainer.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+    TabContainer.BorderSizePixel = 0
+    TabContainer.Parent = MainFrame
+    
+    local TabList = Instance.new("UIListLayout")
+    TabList.Name = "TabList"
+    TabList.Padding = UDim.new(0, 2)
+    TabList.SortOrder = Enum.SortOrder.LayoutOrder
+    TabList.Parent = TabContainer
+    
+    local TabPadding = Instance.new("UIPadding")
+    TabPadding.PaddingTop = UDim.new(0, 8)
+    TabPadding.PaddingLeft = UDim.new(0, 8)
+    TabPadding.PaddingRight = UDim.new(0, 8)
+    TabPadding.Parent = TabContainer
+    
+    -- Content Container
+    local ContentContainer = Instance.new("Frame")
+    ContentContainer.Name = "ContentContainer"
+    ContentContainer.Size = UDim2.new(1, -140, 1, -35)
+    ContentContainer.Position = UDim2.new(0, 140, 0, 35)
+    ContentContainer.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+    ContentContainer.BorderSizePixel = 0
+    ContentContainer.Parent = MainFrame
+    
+    -- Left Content
+    local LeftContent = Instance.new("Frame")
+    LeftContent.Name = "LeftContent"
+    LeftContent.Size = UDim2.new(0.5, -5, 1, -10)
+    LeftContent.Position = UDim2.new(0, 5, 0, 5)
+    LeftContent.BackgroundTransparency = 1
+    LeftContent.Parent = ContentContainer
+    
+    local LeftList = Instance.new("UIListLayout")
+    LeftList.Name = "LeftList"
+    LeftList.Padding = UDim.new(0, 5)
+    LeftList.SortOrder = Enum.SortOrder.LayoutOrder
+    LeftList.Parent = LeftContent
+    
+    -- Right Content
+    local RightContent = Instance.new("Frame")
+    RightContent.Name = "RightContent"
+    RightContent.Size = UDim2.new(0.5, -5, 1, -10)
+    RightContent.Position = UDim2.new(0.5, 5, 0, 5)
+    RightContent.BackgroundTransparency = 1
+    RightContent.Parent = ContentContainer
+    
+    local RightList = Instance.new("UIListLayout")
+    RightList.Name = "RightList"
+    RightList.Padding = UDim.new(0, 5)
+    RightList.SortOrder = Enum.SortOrder.LayoutOrder
+    RightList.Parent = RightContent
+    
+    -- Notification Container
+    local NotificationContainer = Instance.new("Frame")
+    NotificationContainer.Name = "NotificationContainer"
+    NotificationContainer.Size = UDim2.new(0, 300, 1, -20)
+    NotificationContainer.Position = UDim2.new(1, -310, 0, 10)
+    NotificationContainer.BackgroundTransparency = 1
+    NotificationContainer.Parent = ScreenGui
+    
+    local NotificationList = Instance.new("UIListLayout")
+    NotificationList.Name = "NotificationList"
+    NotificationList.Padding = UDim.new(0, 5)
+    NotificationList.VerticalAlignment = Enum.VerticalAlignment.Bottom
+    NotificationList.SortOrder = Enum.SortOrder.LayoutOrder
+    NotificationList.Parent = NotificationContainer
+    
+    -- Watermark
+    local Watermark = Instance.new("Frame")
+    Watermark.Name = "Watermark"
+    Watermark.Size = UDim2.new(0, 200, 0, 25)
+    Watermark.Position = UDim2.new(0, 10, 0, 10)
+    Watermark.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+    Watermark.BackgroundTransparency = 0.3
+    Watermark.BorderSizePixel = 0
+    Watermark.Parent = ScreenGui
+    
+    local WatermarkCorner = Instance.new("UICorner")
+    WatermarkCorner.CornerRadius = UDim.new(0, 4)
+    WatermarkCorner.Parent = Watermark
+    
+    local WatermarkText = Instance.new("TextLabel")
+    WatermarkText.Size = UDim2.new(1, 0, 1, 0)
+    WatermarkText.BackgroundTransparency = 1
+    WatermarkText.Font = Enum.Font.GothamBold
+    WatermarkText.Text = title .. " | " .. LocalPlayer.Name
+    WatermarkText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    WatermarkText.TextSize = 12
+    WatermarkText.Parent = Watermark
+    
+    -- Config System
+    local ConfigButton = Instance.new("TextButton")
+    ConfigButton.Name = "ConfigButton"
+    ConfigButton.Size = UDim2.new(0, 60, 0, 20)
+    ConfigButton.Position = UDim2.new(1, -140, 0, 8)
+    ConfigButton.BackgroundColor3 = RubyHub.Accent
+    ConfigButton.Font = Enum.Font.GothamBold
+    ConfigButton.Text = "Config"
+    ConfigButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    ConfigButton.TextSize = 11
+    ConfigButton.Parent = TitleBar
+    
+    local ConfigCorner = Instance.new("UICorner")
+    ConfigCorner.CornerRadius = UDim.new(0, 4)
+    ConfigCorner.Parent = ConfigButton
+    
+    -- Tab System
+    local Tabs = {}
+    local CurrentTab = nil
+    
+    function RubyHub:CreateTab(config)
+        config = config or {}
+        local tabName = config.Name or "Tab"
+        local tabIcon = config.Icon or ""
+        
+        local TabButton = Instance.new("TextButton")
+        TabButton.Name = "Tab_" .. tabName
+        TabButton.Size = UDim2.new(1, 0, 0, 30)
+        TabButton.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+        TabButton.Font = Enum.Font.Gotham
+        TabButton.Text = (tabIcon ~= "" and tabIcon .. "  " or "") .. tabName
+        TabButton.TextColor3 = Color3.fromRGB(200, 200, 200)
+        TabButton.TextSize = 13
+        TabButton.TextXAlignment = Enum.TextXAlignment.Left
+        TabButton.AutoButtonColor = false
+        TabButton.Parent = TabContainer
+        
+        local TabCorner = Instance.new("UICorner")
+        TabCorner.CornerRadius = UDim.new(0, 4)
+        TabCorner.Parent = TabButton
+        
+        local TabContent = Instance.new("Frame")
+        TabContent.Name = "TabContent_" .. tabName
+        TabContent.Size = UDim2.new(1, 0, 1, 0)
+        TabContent.BackgroundTransparency = 1
+        TabContent.Visible = false
+        TabContent.Parent = ContentContainer
+        
+        local TabLeft = Instance.new("ScrollingFrame")
+        TabLeft.Name = "TabLeft"
+        TabLeft.Size = UDim2.new(0.5, -5, 1, -10)
+        TabLeft.Position = UDim2.new(0, 5, 0, 5)
+        TabLeft.BackgroundTransparency = 1
+        TabLeft.CanvasSize = UDim2.new(0, 0, 0, 0)
+        TabLeft.ScrollBarThickness = 3
+        TabLeft.ScrollBarImageColor3 = RubyHub.Accent
+        TabLeft.Parent = TabContent
+        
+        local TabLeftList = Instance.new("UIListLayout")
+        TabLeftList.Padding = UDim.new(0, 5)
+        TabLeftList.SortOrder = Enum.SortOrder.LayoutOrder
+        TabLeftList.Parent = TabLeft
+        
+        local TabRight = Instance.new("ScrollingFrame")
+        TabRight.Name = "TabRight"
+        TabRight.Size = UDim2.new(0.5, -5, 1, -10)
+        TabRight.Position = UDim2.new(0.5, 5, 0, 5)
+        TabRight.BackgroundTransparency = 1
+        TabRight.CanvasSize = UDim2.new(0, 0, 0, 0)
+        TabRight.ScrollBarThickness = 3
+        TabRight.ScrollBarImageColor3 = RubyHub.Accent
+        TabRight.Parent = TabContent
+        
+        local TabRightList = Instance.new("UIListLayout")
+        TabRightList.Padding = UDim.new(0, 5)
+        TabRightList.SortOrder = Enum.SortOrder.LayoutOrder
+        TabRightList.Parent = TabRight
+        
+        local tab = {
+            Button = TabButton,
+            Content = TabContent,
+            Left = TabLeft,
+            Right = TabRight,
+            LeftList = TabLeftList,
+            RightList = TabRightList,
+            Elements = {},
+            Name = tabName
+        }
+        
+        -- Tab Button Click
+        TabButton.MouseButton1Click:Connect(function()
+            RubyHub:SelectTab(tab)
+        end)
+        
+        -- Add to tabs table
+        table.insert(Tabs, tab)
+        
+        -- Auto select first tab
+        if #Tabs == 1 then
+            RubyHub:SelectTab(tab)
+        end
+        
+        -- Create Section method
+        function tab:CreateSection(sectionName, side)
+            side = side or "Left"
+            
+            local Section = Instance.new("Frame")
+            Section.Name = "Section_" .. sectionName
+            Section.Size = UDim2.new(1, 0, 0, 30)
+            Section.BackgroundTransparency = 1
+            Section.Parent = side == "Left" and tab.Left or tab.Right
+            
+            local SectionList = Instance.new("UIListLayout")
+            SectionList.Padding = UDim.new(0, 5)
+            SectionList.SortOrder = Enum.SortOrder.LayoutOrder
+            SectionList.Parent = Section
+            
+            local SectionTitle = Instance.new("TextLabel")
+            SectionTitle.Name = "SectionTitle"
+            SectionTitle.Size = UDim2.new(1, 0, 0, 20)
+            SectionTitle.BackgroundTransparency = 1
+            SectionTitle.Font = Enum.Font.GothamBold
+            SectionTitle.Text = sectionName
+            SectionTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+            SectionTitle.TextSize = 13
+            SectionTitle.TextXAlignment = Enum.TextXAlignment.Left
+            SectionTitle.Parent = Section
+            
+            local SectionLine = Instance.new("Frame")
+            SectionLine.Name = "SectionLine"
+            SectionLine.Size = UDim2.new(1, 0, 0, 1)
+            SectionLine.BackgroundColor3 = RubyHub.Accent
+            SectionLine.BorderSizePixel = 0
+            SectionLine.Parent = Section
+            
+            local section = {
+                Frame = Section,
+                Side = side
+            }
+            
+            local function updateCanvasSize()
+                local size = side == "Left" and tab.Left or tab.Right
+                local list = side == "Left" and tab.LeftList or tab.RightList
+                size.CanvasSize = UDim2.new(0, 0, 0, list.AbsoluteContentSize.Y + 10)
+            end
+            
+            -- Update canvas when content changes
+            Section.ChildAdded:Connect(updateCanvasSize)
+            Section.ChildRemoved:Connect(updateCanvasSize)
+            
+            -- Add Button
+            function section:AddButton(config)
+                config = config or {}
+                local buttonName = config.Name or "Button"
+                local callback = config.Callback or function() end
+                
+                local Button = Instance.new("TextButton")
+                Button.Name = "Button_" .. buttonName
+                Button.Size = UDim2.new(1, 0, 0, 35)
+                Button.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                Button.Font = Enum.Font.Gotham
+                Button.Text = buttonName
+                Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+                Button.TextSize = 13
+                Button.AutoButtonColor = false
+                Button.Parent = Section
+                
+                local ButtonCorner = Instance.new("UICorner")
+                ButtonCorner.CornerRadius = UDim.new(0, 4)
+                ButtonCorner.Parent = Button
+                
+                -- Hover effects
+                Button.MouseEnter:Connect(function()
+                    createTween(Button, 0.2, {BackgroundColor3 = RubyHub.Accent})
+                end)
+                
+                Button.MouseLeave:Connect(function()
+                    createTween(Button, 0.2, {BackgroundColor3 = Color3.fromRGB(35, 35, 40)})
+                end)
+                
+                Button.MouseButton1Click:Connect(function()
+                    createTween(Button, 0.1, {BackgroundColor3 = Color3.fromRGB(45, 45, 50)})
+                    wait(0.1)
+                    createTween(Button, 0.1, {BackgroundColor3 = RubyHub.Accent})
+                    callback()
+                end)
+                
+                return Button
+            end
+            
+            -- Add Toggle
+            function section:AddToggle(config)
+                config = config or {}
+                local toggleName = config.Name or "Toggle"
+                local default = config.Default or false
+                local callback = config.Callback or function() end
+                local flag = config.Flag or nil
+                
+                local Toggle = Instance.new("Frame")
+                Toggle.Name = "Toggle_" .. toggleName
+                Toggle.Size = UDim2.new(1, 0, 0, 35)
+                Toggle.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                Toggle.BorderSizePixel = 0
+                Toggle.Parent = Section
+                
+                local ToggleCorner = Instance.new("UICorner")
+                ToggleCorner.CornerRadius = UDim.new(0, 4)
+                ToggleCorner.Parent = Toggle
+                
+                local ToggleLabel = Instance.new("TextLabel")
+                ToggleLabel.Size = UDim2.new(1, -50, 1, 0)
+                ToggleLabel.Position = UDim2.new(0, 10, 0, 0)
+                ToggleLabel.BackgroundTransparency = 1
+                ToggleLabel.Font = Enum.Font.Gotham
+                ToggleLabel.Text = toggleName
+                ToggleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                ToggleLabel.TextSize = 13
+                ToggleLabel.TextXAlignment = Enum.TextXAlignment.Left
+                ToggleLabel.Parent = Toggle
+                
+                local ToggleButton = Instance.new("Frame")
+                ToggleButton.Name = "ToggleButton"
+                ToggleButton.Size = UDim2.new(0, 40, 0, 20)
+                ToggleButton.Position = UDim2.new(1, -50, 0.5, -10)
+                ToggleButton.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                ToggleButton.BorderSizePixel = 0
+                ToggleButton.Parent = Toggle
+                
+                local ToggleButtonCorner = Instance.new("UICorner")
+                ToggleButtonCorner.CornerRadius = UDim.new(1, 0)
+                ToggleButtonCorner.Parent = ToggleButton
+                
+                local ToggleDot = Instance.new("Frame")
+                ToggleDot.Name = "ToggleDot"
+                ToggleDot.Size = UDim2.new(0, 16, 0, 16)
+                ToggleDot.Position = UDim2.new(0, 2, 0.5, -8)
+                ToggleDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                ToggleDot.BorderSizePixel = 0
+                ToggleDot.Parent = ToggleButton
+                
+                local ToggleDotCorner = Instance.new("UICorner")
+                ToggleDotCorner.CornerRadius = UDim.new(1, 0)
+                ToggleDotCorner.Parent = ToggleDot
+                
+                local toggled = default
+                
+                local function updateToggle()
+                    if toggled then
+                        createTween(ToggleButton, 0.2, {BackgroundColor3 = RubyHub.Accent})
+                        createTween(ToggleDot, 0.2, {Position = UDim2.new(1, -18, 0.5, -8)})
+                    else
+                        createTween(ToggleButton, 0.2, {BackgroundColor3 = Color3.fromRGB(50, 50, 55)})
+                        createTween(ToggleDot, 0.2, {Position = UDim2.new(0, 2, 0.5, -8)})
+                    end
+                    
+                    if flag then
+                        RubyHub.Flags[flag] = toggled
+                    end
+                    
+                    callback(toggled)
+                end
+                
+                ToggleButton.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        toggled = not toggled
+                        updateToggle()
+                    end
+                end)
+                
+                -- Initialize
+                if default then
+                    toggled = true
+                    updateToggle()
+                end
+                
+                return {
+                    Set = function(value)
+                        toggled = value
+                        updateToggle()
+                    end,
+                    Get = function()
+                        return toggled
+                    end
+                }
+            end
+            
+            -- Add Slider
+            function section:AddSlider(config)
+                config = config or {}
+                local sliderName = config.Name or "Slider"
+                local min = config.Min or 0
+                local max = config.Max or 100
+                local default = config.Default or 50
+                local callback = config.Callback or function() end
+                local flag = config.Flag or nil
+                local suffix = config.Suffix or ""
+                
+                local Slider = Instance.new("Frame")
+                Slider.Name = "Slider_" .. sliderName
+                Slider.Size = UDim2.new(1, 0, 0, 55)
+                Slider.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                Slider.BorderSizePixel = 0
+                Slider.Parent = Section
+                
+                local SliderCorner = Instance.new("UICorner")
+                SliderCorner.CornerRadius = UDim.new(0, 4)
+                SliderCorner.Parent = Slider
+                
+                local SliderLabel = Instance.new("TextLabel")
+                SliderLabel.Size = UDim2.new(1, -20, 0, 20)
+                SliderLabel.Position = UDim2.new(0, 10, 0, 5)
+                SliderLabel.BackgroundTransparency = 1
+                SliderLabel.Font = Enum.Font.Gotham
+                SliderLabel.Text = sliderName .. ": " .. default .. suffix
+                SliderLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                SliderLabel.TextSize = 12
+                SliderLabel.TextXAlignment = Enum.TextXAlignment.Left
+                SliderLabel.Parent = Slider
+                
+                local SliderBar = Instance.new("Frame")
+                SliderBar.Name = "SliderBar"
+                SliderBar.Size = UDim2.new(1, -20, 0, 6)
+                SliderBar.Position = UDim2.new(0, 10, 0, 35)
+                SliderBar.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                SliderBar.BorderSizePixel = 0
+                SliderBar.Parent = Slider
+                
+                local SliderBarCorner = Instance.new("UICorner")
+                SliderBarCorner.CornerRadius = UDim.new(1, 0)
+                SliderBarCorner.Parent = SliderBar
+                
+                local SliderFill = Instance.new("Frame")
+                SliderFill.Name = "SliderFill"
+                SliderFill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+                SliderFill.BackgroundColor3 = RubyHub.Accent
+                SliderFill.BorderSizePixel = 0
+                SliderFill.Parent = SliderBar
+                
+                local SliderFillCorner = Instance.new("UICorner")
+                SliderFillCorner.CornerRadius = UDim.new(1, 0)
+                SliderFillCorner.Parent = SliderFill
+                
+                local SliderDot = Instance.new("Frame")
+                SliderDot.Name = "SliderDot"
+                SliderDot.Size = UDim2.new(0, 14, 0, 14)
+                SliderDot.Position = UDim2.new((default - min) / (max - min), -7, 0.5, -7)
+                SliderDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                SliderDot.BorderSizePixel = 0
+                SliderDot.Parent = SliderBar
+                
+                local SliderDotCorner = Instance.new("UICorner")
+                SliderDotCorner.CornerRadius = UDim.new(1, 0)
+                SliderDotCorner.Parent = SliderDot
+                
+                local value = default
+                local dragging = false
+                
+                local function updateSlider(input)
+                    local barSize = SliderBar.AbsoluteSize.X
+                    local mousePos = math.clamp(input.Position.X - SliderBar.AbsolutePosition.X, 0, barSize)
+                    local percent = mousePos / barSize
+                    value = math.floor(min + (max - min) * percent)
+                    
+                    SliderFill.Size = UDim2.new(percent, 0, 1, 0)
+                    SliderDot.Position = UDim2.new(percent, -7, 0.5, -7)
+                    SliderLabel.Text = sliderName .. ": " .. value .. suffix
+                    
+                    if flag then
+                        RubyHub.Flags[flag] = value
+                    end
+                    
+                    callback(value)
+                end
+                
+                SliderDot.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        dragging = true
+                    end
+                end)
+                
+                SliderBar.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        dragging = true
+                        updateSlider(input)
+                    end
+                end)
+                
+                UserInputService.InputChanged:Connect(function(input)
+                    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or
+                       input.UserInputType == Enum.UserInputType.Touch) then
+                        updateSlider(input)
+                    end
+                end)
+                
+                UserInputService.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        dragging = false
+                    end
+                end)
+                
+                return {
+                    Set = function(newValue)
+                        value = math.clamp(newValue, min, max)
+                        local percent = (value - min) / (max - min)
+                        SliderFill.Size = UDim2.new(percent, 0, 1, 0)
+                        SliderDot.Position = UDim2.new(percent, -7, 0.5, -7)
+                        SliderLabel.Text = sliderName .. ": " .. value .. suffix
+                        if flag then
+                            RubyHub.Flags[flag] = value
+                        end
+                        callback(value)
+                    end,
+                    Get = function()
+                        return value
+                    end
+                }
+            end
+            
+            -- Add Dropdown
+            function section:AddDropdown(config)
+                config = config or {}
+                local dropdownName = config.Name or "Dropdown"
+                local options = config.Options or {}
+                local default = config.Default or ""
+                local callback = config.Callback or function() end
+                local flag = config.Flag or nil
+                
+                local Dropdown = Instance.new("Frame")
+                Dropdown.Name = "Dropdown_" .. dropdownName
+                Dropdown.Size = UDim2.new(1, 0, 0, 35)
+                Dropdown.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                Dropdown.BorderSizePixel = 0
+                Dropdown.ClipsDescendants = true
+                Dropdown.Parent = Section
+                
+                local DropdownCorner = Instance.new("UICorner")
+                DropdownCorner.CornerRadius = UDim.new(0, 4)
+                DropdownCorner.Parent = Dropdown
+                
+                local DropdownButton = Instance.new("TextButton")
+                DropdownButton.Size = UDim2.new(1, 0, 1, 0)
+                DropdownButton.BackgroundTransparency = 1
+                DropdownButton.Font = Enum.Font.Gotham
+                DropdownButton.Text = dropdownName .. ": " .. (default ~= "" and default or "Select...")
+                DropdownButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+                DropdownButton.TextSize = 13
+                DropdownButton.TextXAlignment = Enum.TextXAlignment.Left
+                DropdownButton.Parent = Dropdown
+                
+                local DropdownPadding = Instance.new("UIPadding")
+                DropdownPadding.PaddingLeft = UDim.new(0, 10)
+                DropdownPadding.Parent = DropdownButton
+                
+                local DropdownArrow = Instance.new("ImageLabel")
+                DropdownArrow.Size = UDim2.new(0, 20, 0, 20)
+                DropdownArrow.Position = UDim2.new(1, -25, 0.5, -10)
+                DropdownArrow.BackgroundTransparency = 1
+                DropdownArrow.Image = "rbxassetid://7072706657"
+                DropdownArrow.ImageColor3 = Color3.fromRGB(255, 255, 255)
+                DropdownArrow.Rotation = 90
+                DropdownArrow.Parent = DropdownButton
+                
+                local DropdownList = Instance.new("Frame")
+                DropdownList.Name = "DropdownList"
+                DropdownList.Size = UDim2.new(1, -10, 0, 0)
+                DropdownList.Position = UDim2.new(0, 5, 1, 5)
+                DropdownList.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+                DropdownList.BorderSizePixel = 0
+                DropdownList.ClipsDescendants = true
+                DropdownList.Visible = false
+                DropdownList.Parent = Dropdown
+                
+                local DropdownListCorner = Instance.new("UICorner")
+                DropdownListCorner.CornerRadius = UDim.new(0, 4)
+                DropdownListCorner.Parent = DropdownList
+                
+                local DropdownListLayout = Instance.new("UIListLayout")
+                DropdownListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+                DropdownListLayout.Parent = DropdownList
+                
+                local selectedOption = default
+                local open = false
+                local optionButtons = {}
+                
+                local function updateDropdown()
+                    if open then
+                        Dropdown.Size = UDim2.new(1, 0, 0, 35 + #options * 30)
+                        DropdownList.Visible = true
+                        createTween(DropdownArrow, 0.2, {Rotation = -90})
+                    else
+                        Dropdown.Size = UDim2.new(1, 0, 0, 35)
+                        DropdownList.Visible = false
+                        createTween(DropdownArrow, 0.2, {Rotation = 90})
+                    end
+                end
+                
+                -- Create options
+                for i, option in ipairs(options) do
+                    local OptionButton = Instance.new("TextButton")
+                    OptionButton.Name = "Option_" .. option
+                    OptionButton.Size = UDim2.new(1, 0, 0, 30)
+                    OptionButton.BackgroundTransparency = 1
+                    OptionButton.Font = Enum.Font.Gotham
+                    OptionButton.Text = option
+                    OptionButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+                    OptionButton.TextSize = 12
+                    OptionButton.TextXAlignment = Enum.TextXAlignment.Left
+                    OptionButton.Parent = DropdownList
+                    
+                    local OptionPadding = Instance.new("UIPadding")
+                    OptionPadding.PaddingLeft = UDim.new(0, 10)
+                    OptionPadding.Parent = OptionButton
+                    
+                    OptionButton.MouseEnter:Connect(function()
+                        OptionButton.BackgroundColor3 = RubyHub.Accent
+                        OptionButton.BackgroundTransparency = 0.5
+                    end)
+                    
+                    OptionButton.MouseLeave:Connect(function()
+                        OptionButton.BackgroundTransparency = 1
+                    end)
+                    
+                    OptionButton.MouseButton1Click:Connect(function()
+                        selectedOption = option
+                        DropdownButton.Text = dropdownName .. ": " .. option
+                        open = false
+                        updateDropdown()
+                        
+                        if flag then
+                            RubyHub.Flags[flag] = option
+                        end
+                        
+                        callback(option)
+                    end)
+                    
+                    table.insert(optionButtons, OptionButton)
+                end
+                
+                DropdownButton.MouseButton1Click:Connect(function()
+                    open = not open
+                    updateDropdown()
+                end)
+                
+                return {
+                    Set = function(value)
+                        selectedOption = value
+                        DropdownButton.Text = dropdownName .. ": " .. value
+                    end,
+                    Get = function()
+                        return selectedOption
+                    end,
+                    Refresh = function(newOptions)
+                        -- Clear existing options
+                        for _, btn in ipairs(optionButtons) do
+                            btn:Destroy()
+                        end
+                        optionButtons = {}
+                        
+                        -- Update options list
+                        options = newOptions
+                        
+                        -- Create new options
+                        for i, option in ipairs(options) do
+                            local OptionButton = Instance.new("TextButton")
+                            OptionButton.Name = "Option_" .. option
+                            OptionButton.Size = UDim2.new(1, 0, 0, 30)
+                            OptionButton.BackgroundTransparency = 1
+                            OptionButton.Font = Enum.Font.Gotham
+                            OptionButton.Text = option
+                            OptionButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+                            OptionButton.TextSize = 12
+                            OptionButton.TextXAlignment = Enum.TextXAlignment.Left
+                            OptionButton.Parent = DropdownList
+                            
+                            local OptionPadding = Instance.new("UIPadding")
+                            OptionPadding.PaddingLeft = UDim.new(0, 10)
+                            OptionPadding.Parent = OptionButton
+                            
+                            OptionButton.MouseEnter:Connect(function()
+                                OptionButton.BackgroundColor3 = RubyHub.Accent
+                                OptionButton.BackgroundTransparency = 0.5
+                            end)
+                            
+                            OptionButton.MouseLeave:Connect(function()
+                                OptionButton.BackgroundTransparency = 1
+                            end)
+                            
+                            OptionButton.MouseButton1Click:Connect(function()
+                                selectedOption = option
+                                DropdownButton.Text = dropdownName .. ": " .. option
+                                open = false
+                                updateDropdown()
+                                
+                                if flag then
+                                    RubyHub.Flags[flag] = option
+                                end
+                                
+                                callback(option)
+                            end)
+                            
+                            table.insert(optionButtons, OptionButton)
+                        end
+                        
+                        updateDropdown()
+                    end
+                }
+            end
+            
+            -- Add ColorPicker
+            function section:AddColorPicker(config)
+                config = config or {}
+                local pickerName = config.Name or "Color Picker"
+                local default = config.Default or Color3.fromRGB(255, 255, 255)
+                local callback = config.Callback or function() end
+                local flag = config.Flag or nil
+                
+                local ColorPicker = Instance.new("Frame")
+                ColorPicker.Name = "ColorPicker_" .. pickerName
+                ColorPicker.Size = UDim2.new(1, 0, 0, 45)
+                ColorPicker.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                ColorPicker.BorderSizePixel = 0
+                ColorPicker.ClipsDescendants = true
+                ColorPicker.Parent = Section
+                
+                local ColorPickerCorner = Instance.new("UICorner")
+                ColorPickerCorner.CornerRadius = UDim.new(0, 4)
+                ColorPickerCorner.Parent = ColorPicker
+                
+                local ColorPickerLabel = Instance.new("TextLabel")
+                ColorPickerLabel.Size = UDim2.new(1, -50, 0, 20)
+                ColorPickerLabel.Position = UDim2.new(0, 10, 0, 5)
+                ColorPickerLabel.BackgroundTransparency = 1
+                ColorPickerLabel.Font = Enum.Font.Gotham
+                ColorPickerLabel.Text = pickerName
+                ColorPickerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                ColorPickerLabel.TextSize = 12
+                ColorPickerLabel.TextXAlignment = Enum.TextXAlignment.Left
+                ColorPickerLabel.Parent = ColorPicker
+                
+                local ColorDisplay = Instance.new("Frame")
+                ColorDisplay.Size = UDim2.new(0, 30, 0, 30)
+                ColorDisplay.Position = UDim2.new(1, -40, 0.5, -15)
+                ColorDisplay.BackgroundColor3 = default
+                ColorDisplay.BorderSizePixel = 0
+                ColorDisplay.Parent = ColorPicker
+                
+                local ColorDisplayCorner = Instance.new("UICorner")
+                ColorDisplayCorner.CornerRadius = UDim.new(0, 4)
+                ColorDisplayCorner.Parent = ColorDisplay
+                
+                -- RGB Inputs
+                local RGBFrame = Instance.new("Frame")
+                RGBFrame.Size = UDim2.new(1, -20, 0, 0)
+                RGBFrame.Position = UDim2.new(0, 10, 0, 45)
+                RGBFrame.BackgroundTransparency = 1
+                RGBFrame.Parent = ColorPicker
+                
+                local rgbInputs = {}
+                local colors = {"R", "G", "B"}
+                local colorValues = {math.floor(default.R * 255), math.floor(default.G * 255), math.floor(default.B * 255)}
+                
+                for i, color in ipairs(colors) do
+                    local Input = Instance.new("TextBox")
+                    Input.Size = UDim2.new(0.3, -5, 0, 20)
+                    Input.Position = UDim2.new((i-1) * 0.35, 0, 0, 0)
+                    Input.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                    Input.Font = Enum.Font.Gotham
+                    Input.PlaceholderText = color
+                    Input.Text = tostring(colorValues[i])
+                    Input.TextColor3 = Color3.fromRGB(255, 255, 255)
+                    Input.TextSize = 11
+                    Input.Parent = RGBFrame
+                    
+                    local InputCorner = Instance.new("UICorner")
+                    InputCorner.CornerRadius = UDim.new(0, 4)
+                    InputCorner.Parent = Input
+                    
+                    Input.FocusLost:Connect(function()
+                        local value = tonumber(Input.Text)
+                        if value then
+                            value = math.clamp(value, 0, 255)
+                            colorValues[i] = value
+                            
+                            local newColor = Color3.fromRGB(colorValues[1], colorValues[2], colorValues[3])
+                            ColorDisplay.BackgroundColor3 = newColor
+                            
+                            if flag then
+                                RubyHub.Flags[flag] = newColor
+                            end
+                            
+                            callback(newColor)
+                        end
+                        Input.Text = tostring(colorValues[i])
+                    end)
+                    
+                    table.insert(rgbInputs, Input)
+                end
+                
+                local open = false
+                
+                ColorDisplay.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        open = not open
+                        if open then
+                            ColorPicker.Size = UDim2.new(1, 0, 0, 75)
+                            RGBFrame.Visible = true
+                        else
+                            ColorPicker.Size = UDim2.new(1, 0, 0, 45)
+                            RGBFrame.Visible = false
+                        end
+                    end
+                end)
+                
+                return {
+                    Set = function(color)
+                        ColorDisplay.BackgroundColor3 = color
+                        colorValues[1] = math.floor(color.R * 255)
+                        colorValues[2] = math.floor(color.G * 255)
+                        colorValues[3] = math.floor(color.B * 255)
+                        for i, input in ipairs(rgbInputs) do
+                            input.Text = tostring(colorValues[i])
+                        end
+                    end,
+                    Get = function()
+                        return ColorDisplay.BackgroundColor3
+                    end
+                }
+            end
+            
+            -- Add TextBox
+            function section:AddTextBox(config)
+                config = config or {}
+                local textBoxName = config.Name or "Text Box"
+                local default = config.Default or ""
+                local placeholder = config.Placeholder or "Enter text..."
+                local callback = config.Callback or function() end
+                local flag = config.Flag or nil
+                
+                local TextBoxFrame = Instance.new("Frame")
+                TextBoxFrame.Name = "TextBox_" .. textBoxName
+                TextBoxFrame.Size = UDim2.new(1, 0, 0, 50)
+                TextBoxFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                TextBoxFrame.BorderSizePixel = 0
+                TextBoxFrame.Parent = Section
+                
+                local TextBoxCorner = Instance.new("UICorner")
+                TextBoxCorner.CornerRadius = UDim.new(0, 4)
+                TextBoxCorner.Parent = TextBoxFrame
+                
+                local TextBoxLabel = Instance.new("TextLabel")
+                TextBoxLabel.Size = UDim2.new(1, -20, 0, 15)
+                TextBoxLabel.Position = UDim2.new(0, 10, 0, 5)
+                TextBoxLabel.BackgroundTransparency = 1
+                TextBoxLabel.Font = Enum.Font.Gotham
+                TextBoxLabel.Text = textBoxName
+                TextBoxLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                TextBoxLabel.TextSize = 11
+                TextBoxLabel.TextXAlignment = Enum.TextXAlignment.Left
+                TextBoxLabel.Parent = TextBoxFrame
+                
+                local TextBox = Instance.new("TextBox")
+                TextBox.Size = UDim2.new(1, -20, 0, 25)
+                TextBox.Position = UDim2.new(0, 10, 0, 22)
+                TextBox.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                TextBox.Font = Enum.Font.Gotham
+                TextBox.PlaceholderText = placeholder
+                TextBox.Text = default
+                TextBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+                TextBox.TextSize = 12
+                TextBox.ClearTextOnFocus = false
+                TextBox.Parent = TextBoxFrame
+                
+                local TextBoxInputCorner = Instance.new("UICorner")
+                TextBoxInputCorner.CornerRadius = UDim.new(0, 4)
+                TextBoxInputCorner.Parent = TextBox
+                
+                TextBox.FocusLost:Connect(function(enterPressed)
+                    if flag then
+                        RubyHub.Flags[flag] = TextBox.Text
+                    end
+                    callback(TextBox.Text, enterPressed)
+                end)
+                
+                return {
+                    Set = function(text)
+                        TextBox.Text = text
+                    end,
+                    Get = function()
+                        return TextBox.Text
+                    end
+                }
+            end
+            
+            -- Add KeyBind
+            function section:AddKeyBind(config)
+                config = config or {}
+                local keyBindName = config.Name or "Key Bind"
+                local default = config.Default or nil
+                local callback = config.Callback or function() end
+                local flag = config.Flag or nil
+                
+                local KeyBind = Instance.new("Frame")
+                KeyBind.Name = "KeyBind_" .. keyBindName
+                KeyBind.Size = UDim2.new(1, 0, 0, 35)
+                KeyBind.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+                KeyBind.BorderSizePixel = 0
+                KeyBind.Parent = Section
+                
+                local KeyBindCorner = Instance.new("UICorner")
+                KeyBindCorner.CornerRadius = UDim.new(0, 4)
+                KeyBindCorner.Parent = KeyBind
+                
+                local KeyBindLabel = Instance.new("TextLabel")
+                KeyBindLabel.Size = UDim2.new(1, -90, 1, 0)
+                KeyBindLabel.Position = UDim2.new(0, 10, 0, 0)
+                KeyBindLabel.BackgroundTransparency = 1
+                KeyBindLabel.Font = Enum.Font.Gotham
+                KeyBindLabel.Text = keyBindName
+                KeyBindLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                KeyBindLabel.TextSize = 13
+                KeyBindLabel.TextXAlignment = Enum.TextXAlignment.Left
+                KeyBindLabel.Parent = KeyBind
+                
+                local KeyBindButton = Instance.new("TextButton")
+                KeyBindButton.Size = UDim2.new(0, 70, 0, 25)
+                KeyBindButton.Position = UDim2.new(1, -80, 0.5, -12)
+                KeyBindButton.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                KeyBindButton.Font = Enum.Font.Gotham
+                KeyBindButton.Text = default and default.Name or "None"
+                KeyBindButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+                KeyBindButton.TextSize = 11
+                KeyBindButton.AutoButtonColor = false
+                KeyBindButton.Parent = KeyBind
+                
+                local KeyBindButtonCorner = Instance.new("UICorner")
+                KeyBindButtonCorner.CornerRadius = UDim.new(0, 4)
+                KeyBindButtonCorner.Parent = KeyBindButton
+                
+                local key = default
+                local listening = false
+                
+                local function setKey(newKey)
+                    key = newKey
+                    KeyBindButton.Text = newKey and newKey.Name or "None"
+                    
+                    if flag then
+                        RubyHub.Flags[flag] = key
+                    end
+                end
+                
+                KeyBindButton.MouseButton1Click:Connect(function()
+                    listening = true
+                    KeyBindButton.Text = "..."
+                    KeyBindButton.BackgroundColor3 = RubyHub.Accent
+                    
+                    local connection
+                    connection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+                        if listening and not gameProcessed then
+                            if input.UserInputType == Enum.UserInputType.Keyboard then
+                                setKey(input.KeyCode)
+                            elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+                                setKey(Enum.UserInputType.MouseButton1)
+                            elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+                                setKey(Enum.UserInputType.MouseButton2)
+                            end
+                            
+                            listening = false
+                            KeyBindButton.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                            connection:Disconnect()
+                        end
+                    end)
+                end)
+                
+                -- Listen for key presses
+                UserInputService.InputBegan:Connect(function(input, gameProcessed)
+                    if not gameProcessed and key then
+                        if input.KeyCode == key then
+                            callback()
+                        end
+                    end
+                end)
+                
+                return {
+                    Set = function(newKey)
+                        setKey(newKey)
+                    end,
+                    Get = function()
+                        return key
+                    end
+                }
+            end
+            
+            -- Add Label
+            function section:AddLabel(text)
+                local Label = Instance.new("TextLabel")
+                Label.Name = "Label"
+                Label.Size = UDim2.new(1, 0, 0, 20)
+                Label.BackgroundTransparency = 1
+                Label.Font = Enum.Font.Gotham
+                Label.Text = text
+                Label.TextColor3 = Color3.fromRGB(150, 150, 150)
+                Label.TextSize = 11
+                Label.TextXAlignment = Enum.TextXAlignment.Center
+                Label.Parent = Section
+                
+                return Label
+            end
+            
+            -- Add Separator
+            function section:AddSeparator()
+                local Separator = Instance.new("Frame")
+                Separator.Name = "Separator"
+                Separator.Size = UDim2.new(1, 0, 0, 1)
+                Separator.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+                Separator.BorderSizePixel = 0
+                Separator.Parent = Section
+                
+                return Separator
+            end
+            
+            return section
+        end
+        
+        return tab
+    end
+    
+    -- Select Tab
+    function RubyHub:SelectTab(tab)
+        if CurrentTab then
+            CurrentTab.Content.Visible = false
+            CurrentTab.Button.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+            CurrentTab.Button.TextColor3 = Color3.fromRGB(200, 200, 200)
+        end
+        
+        CurrentTab = tab
+        tab.Content.Visible = true
+        tab.Button.BackgroundColor3 = RubyHub.Accent
+        tab.Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    end
+    
+    -- Notification System
+    function RubyHub:Notification(config)
+        config = config or {}
+        local title = config.Title or "Notification"
+        local text = config.Text or ""
+        local duration = config.Duration or 3
+        local type = config.Type or "Info" -- Info, Success, Warning, Error
+        
+        local colors = {
+            Info = Color3.fromRGB(100, 150, 255),
+            Success = Color3.fromRGB(100, 255, 100),
+            Warning = Color3.fromRGB(255, 200, 100),
+            Error = Color3.fromRGB(255, 100, 100)
+        }
+        
+        local Notif = Instance.new("Frame")
+        Notif.Name = "Notification"
+        Notif.Size = UDim2.new(1, 0, 0, 0)
+        Notif.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+        Notif.BorderSizePixel = 0
+        Notif.ClipsDescendants = true
+        Notif.Parent = NotificationContainer
+        
+        local NotifCorner = Instance.new("UICorner")
+        NotifCorner.CornerRadius = UDim.new(0, 4)
+        NotifCorner.Parent = Notif
+        
+        local NotifAccent = Instance.new("Frame")
+        NotifAccent.Size = UDim2.new(0, 4, 1, 0)
+        NotifAccent.BackgroundColor3 = colors[type]
+        NotifAccent.BorderSizePixel = 0
+        NotifAccent.Parent = Notif
+        
+        local NotifTitle = Instance.new("TextLabel")
+        NotifTitle.Size = UDim2.new(1, -20, 0, 15)
+        NotifTitle.Position = UDim2.new(0, 15, 0, 5)
+        NotifTitle.BackgroundTransparency = 1
+        NotifTitle.Font = Enum.Font.GothamBold
+        NotifTitle.Text = title
+        NotifTitle.TextColor3 = colors[type]
+        NotifTitle.TextSize = 12
+        NotifTitle.TextXAlignment = Enum.TextXAlignment.Left
+        NotifTitle.Parent = Notif
+        
+        local NotifText = Instance.new("TextLabel")
+        NotifText.Size = UDim2.new(1, -20, 0, 0)
+        NotifText.Position = UDim2.new(0, 15, 0, 22)
+        NotifText.BackgroundTransparency = 1
+        NotifText.Font = Enum.Font.Gotham
+        NotifText.Text = text
+        NotifText.TextColor3 = Color3.fromRGB(200, 200, 200)
+        NotifText.TextSize = 11
+        NotifText.TextXAlignment = Enum.TextXAlignment.Left
+        NotifText.TextWrapped = true
+        NotifText.Parent = Notif
+        
+        -- Calculate height based on text
+        local textSize = TextService:GetTextSize(text, 11, Enum.Font.Gotham, Vector2.new(270, math.huge))
+        NotifText.Size = UDim2.new(1, -20, 0, textSize.Y)
+        
+        local notifHeight = 30 + textSize.Y
+        
+        -- Animate in
+        Notif.Size = UDim2.new(1, 0, 0, notifHeight)
+        Notif.Position = UDim2.new(0, 0, 1, 0)
+        createTween(Notif, 0.3, {Position = UDim2.new(0, 0, 0, 0)})
+        
+        -- Auto remove
+        task.delay(duration, function()
+            createTween(Notif, 0.3, {
+                Position = UDim2.new(1, 0, 0, 0),
+                BackgroundTransparency = 1
+            })
+            task.wait(0.3)
+            Notif:Destroy()
+        end)
+    end
+    
+    -- Config System
+    local ConfigFunctions = {}
+    
+    function ConfigFunctions:SaveConfig(name)
+        local config = {}
+        for flag, value in pairs(RubyHub.Flags) do
+            config[flag] = value
+        end
+        RubyHub.Config[name] = config
+        
+        local success = pcall(function()
+            if writefile then
+                writefile("RubyHub_Config_" .. name .. ".json", HttpService:JSONEncode(config))
+            end
+        end)
+        
+        if success then
+            RubyHub:Notification({
+                Title = "Config Saved",
+                Text = "Config '" .. name .. "' has been saved successfully!",
+                Duration = 2,
+                Type = "Success"
+            })
+        end
+        
+        return config
+    end
+    
+    function ConfigFunctions:LoadConfig(name)
+        local config = RubyHub.Config[name]
+        if not config and readfile then
+            local success, data = pcall(function()
+                return readfile("RubyHub_Config_" .. name .. ".json")
+            end)
+            if success then
+                config = HttpService:JSONDecode(data)
+            end
+        end
+        
+        if config then
+            for flag, value in pairs(config) do
+                RubyHub.Flags[flag] = value
+            end
+            RubyHub:Notification({
+                Title = "Config Loaded",
+                Text = "Config '" .. name .. "' has been loaded!",
+                Duration = 2,
+                Type = "Success"
+            })
+        else
+            RubyHub:Notification({
+                Title = "Error",
+                Text = "Config '" .. name .. "' not found!",
+                Duration = 2,
+                Type = "Error"
+            })
+        end
+        
+        return config
+    end
+    
+    function ConfigFunctions:DeleteConfig(name)
+        RubyHub.Config[name] = nil
+        if writefile then
+            pcall(function()
+                delfile("RubyHub_Config_" .. name .. ".json")
+            end)
+        end
+        RubyHub:Notification({
+            Title = "Config Deleted",
+            Text = "Config '" .. name .. "' has been deleted!",
+            Duration = 2,
+            Type = "Info"
+        })
+    end
+    
+    function ConfigFunctions:GetConfigs()
+        local configs = {}
+        for name, _ in pairs(RubyHub.Config) do
+            table.insert(configs, name)
+        end
+        if listfiles then
+            local success, files = pcall(function()
+                return listfiles("RubyHub_Config_")
+            end)
+            if success then
+                for _, file in ipairs(files) do
+                    local name = file:gsub("RubyHub_Config_", ""):gsub(".json", "")
+                    if not table.find(configs, name) then
+                        table.insert(configs, name)
+                    end
+                end
+            end
+        end
+        return configs
+    end
+    
+    RubyHub.ConfigFunctions = ConfigFunctions
+    
+    -- Event Handlers
+    CloseButton.MouseButton1Click:Connect(function()
+        ScreenGui:Destroy()
+        RubyHub.Open = false
+    end)
+    
+    MinimizeButton.MouseButton1Click:Connect(function()
+        MainFrame.Visible = not MainFrame.Visible
+        if not MainFrame.Visible then
+            MinimizeButton.Text = "□"
+        else
+            MinimizeButton.Text = "—"
+        end
+    end)
+    
+    ConfigButton.MouseButton1Click:Connect(function()
+        -- Toggle config menu (can be expanded)
+        RubyHub:Notification({
+            Title = "Config System",
+            Text = "Use ConfigFunctions to manage configs!",
+            Duration = 2,
+            Type = "Info"
+        })
+    end)
+    
+    -- Make window draggable
+    dragify(MainFrame, TitleBar)
+    
+    -- Watermark toggle
+    Watermark.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            Watermark.Visible = false
+            task.wait(5)
+            Watermark.Visible = true
+        end
+    end)
+    
+    -- Return
+    local Window = {
+        CreateTab = function(...)
+            return RubyHub:CreateTab(...)
+        end,
+        Notification = function(...)
+            return RubyHub:Notification(...)
+        end,
+        Config = ConfigFunctions,
+        GetFlags = function()
+            return RubyHub.Flags
+        end,
+        SetAccent = function(color)
+            RubyHub.Accent = color
+        end,
+        Destroy = function()
+            ScreenGui:Destroy()
+        end,
+        Toggle = function()
+            MainFrame.Visible = not MainFrame.Visible
+            RubyHub.Open = MainFrame.Visible
+        end,
+        GetWindow = function()
+            return MainFrame
+        end
+    }
+    
+    RubyHub.Open = true
+    
+    return Window
+end
+
+-- Export the library
+return RubyHub

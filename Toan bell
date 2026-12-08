@@ -1,0 +1,1016 @@
+--[[
+    NOX HUB FIX LAG v2  -  Delta / Roblox  (chi doi hinh anh phia client = may ban)
+    ------------------------------------------------------------------
+    * Tu dong FIX LAG ngay khi chay script (khong co nut ON / OFF).
+    * Bang den, keo di chuyen duoc: hien FPS + Ping THAT, nut "Fix Lag Completed"
+      va nut tron xanh la nhap nhay (mau vang + "Fixing Lag..." khi dang xu ly).
+    * Game chay BINH THUONG (danh thuong, giet mob, dash...): script KHONG xoa /
+      di chuyen / dong bang NPC, KHONG tat script game, KHONG doi vat ly.
+    * Fix lag:
+        - XOA HIEU UNG cua tat ca: hat, trail, beam, lua, khoi, den, glow,
+          highlight / khung xray, hau ky, part hieu ung...
+        - XOA ANIMATION cua tat ca (ca cua ban): ha trong so ve 0, khong Stop,
+          khong tat script -> su kien animation cua game van chay dung gio
+        - MOI VAT THE (NPC, nguoi choi, do vat, trang tri) -> MAU XAM, bo texture
+        - Chi MAP (Terrain + part neo rat lon) bi to DEN hoa vao nen khoang khong:
+          van che khuat nhu binh thuong -> KHONG xuyen thau (xray).
+          Do vat, trang tri, NPC khong bi xoa.
+        - Do hoa thap nhat, tat bong do, mo gioi han FPS
+    * Muon tra lai nhu cu: vao lai game (hoac chay getgenv().__NoxFixLagStop()).
+]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local Lighting         = game:GetService("Lighting")
+local Workspace        = game:GetService("Workspace")
+local CoreGui          = game:GetService("CoreGui")
+local Debris           = game:GetService("Debris")
+local Stats            = game:GetService("Stats")
+
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+    task.wait()
+    LocalPlayer = Players.LocalPlayer
+end
+
+-- Chay lai script (hoac ban cu dang chay): go ban cu va tra moi thu ve nhu cu truoc
+local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
+for _, key in ipairs({ "__NoxFixLagStop", "__VoidModeStop" }) do
+    if type(ENV[key]) == "function" then
+        pcall(ENV[key])
+    end
+end
+
+----------------------------------------------------------------------
+-- CAU HINH
+----------------------------------------------------------------------
+local UNLOCK_FPS = true                 -- mo gioi han FPS (can executor co setfpscap)
+
+-- "black": map (Terrain + part neo rat lon) to den hoa vao nen, van che khuat -> KHONG xray
+-- "hide" : an han map (nhin xuyen thau = xray, nhung muot nhat)
+-- "off"  : khong dong vao map
+local MAP_MODE = "black"
+local MAP_MIN_SIZE = 60                 -- part NEO co canh lon nhat >= so nay duoc coi la MAP
+
+local GRAY_OBJECTS = true               -- moi vat the -> mau xam
+local STRIP_TEXTURES = true             -- bo texture / decal / quan ao de mau xam hien ro
+
+-- true = xoa ca animation cua BAN. Neu danh thuong / dash bi loi thi dat false.
+local STRIP_OWN_ANIMATION = true
+
+-- Hieu ung bi tat: [ClassName] = { thuoc tinh = gia tri khi tat }
+local EFFECT_RULES = {
+    ParticleEmitter          = { Enabled = false, Lifetime = NumberRange.new(0) },
+    Trail                    = { Enabled = false },
+    Beam                     = { Enabled = false },
+    Fire                     = { Enabled = false },
+    Smoke                    = { Enabled = false },
+    Sparkles                 = { Enabled = false },
+    PointLight               = { Enabled = false },
+    SpotLight                = { Enabled = false },
+    SurfaceLight             = { Enabled = false },
+    Highlight                = { Enabled = false },
+    ForceField               = { Visible = false },
+    Explosion                = { Visible = false },
+    BloomEffect              = { Enabled = false },
+    BlurEffect               = { Enabled = false },
+    ColorCorrectionEffect    = { Enabled = false },
+    DepthOfFieldEffect       = { Enabled = false },
+    SunRaysEffect            = { Enabled = false },
+    Clouds                   = { Enabled = false },
+    SelectionBox             = { Visible = false },
+    SelectionSphere          = { Visible = false },
+    BoxHandleAdornment       = { Visible = false },
+    SphereHandleAdornment    = { Visible = false },
+    CylinderHandleAdornment  = { Visible = false },
+    ConeHandleAdornment      = { Visible = false },
+    LineHandleAdornment      = { Visible = false },
+    WireframeHandleAdornment = { Visible = false },
+    ImageHandleAdornment     = { Visible = false },
+}
+
+-- Hieu ung co hat dang bay: xoa luon cac hat da phat ra (vd Emit mot lan)
+local CLEARABLE = { ParticleEmitter = true, Trail = true }
+
+-- Bo texture / quan ao (tra lai nguyen ven khi script dung)
+local TEXTURE_RULES = {
+    Decal        = { Transparency = 1 },
+    Texture      = { Transparency = 1 },
+    SpecialMesh  = { TextureId = "" },
+    Shirt        = { ShirtTemplate = "" },
+    Pants        = { PantsTemplate = "" },
+    ShirtGraphic = { Graphic = "" },
+}
+
+-- Part nam trong thu muc co ten nay (hoac chinh ten part) = part hieu ung -> an
+local EFFECT_WORDS = { "effect", "vfx", "particle", "debris", "projectile", "shockwave" }
+
+-- Than nhan vat R6 / R15 (part khac gan truc tiep tren nguoi choi = hieu ung -> an)
+local BODY_PARTS = {
+    Head = true, Torso = true, UpperTorso = true, LowerTorso = true, HumanoidRootPart = true,
+    ["Left Arm"] = true, ["Right Arm"] = true, ["Left Leg"] = true, ["Right Leg"] = true,
+    LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
+    RightUpperArm = true, RightLowerArm = true, RightHand = true,
+    LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true,
+    RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
+}
+
+local SKY_FACES = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
+
+local TERRAIN_MATERIALS = {
+    "Grass", "Sand", "Rock", "Slate", "Mud", "Ground", "Concrete", "Pavement",
+    "Basalt", "CrackedLava", "Glacier", "Ice", "LeafyGrass", "Limestone", "Salt",
+    "Sandstone", "Snow", "WoodPlanks", "Asphalt", "Cobblestone", "Brick",
+}
+
+local BLACK  = Color3.new(0, 0, 0)
+local WHITE  = Color3.fromRGB(255, 255, 255)
+local GRAY   = Color3.fromRGB(140, 140, 140)
+local GREEN  = Color3.fromRGB(0, 230, 100)
+local AMBER  = Color3.fromRGB(255, 190, 40)
+local RED    = Color3.fromRGB(255, 75, 75)
+
+----------------------------------------------------------------------
+-- TRANG THAI
+----------------------------------------------------------------------
+local alive, on = true, false
+local hideMode = "ltm"                     -- "ltm" = LocalTransparencyModifier (chi hinh anh)
+local undo, conns, uiConns = {}, {}, {}    -- ham hoan tac + ket noi su kien
+local animators = {}                       -- animator dang theo doi
+local animIndex = 1
+local saStash = {}                         -- { SurfaceAppearance, parent } da go ra
+local animSeen    = setmetatable({}, { __mode = "k" })
+local trackOrig   = setmetatable({}, { __mode = "k" })   -- [track] = trong so goc
+local effectOrig  = setmetatable({}, { __mode = "k" })   -- [hieu ung] = gia tri goc
+local rigCache    = setmetatable({}, { __mode = "k" })   -- [model] = co Humanoid/AnimationController?
+local painted     = setmetatable({}, { __mode = "k" })   -- [part] = da xu ly
+local colorOrig   = setmetatable({}, { __mode = "k" })   -- [part] = Color goc
+local unionOrig   = setmetatable({}, { __mode = "k" })   -- [union] = UsePartColor goc
+local meshTexOrig = setmetatable({}, { __mode = "k" })   -- [meshpart] = TextureID goc
+local hiddenParts = setmetatable({}, { __mode = "k" })   -- [part] = true | Transparency goc
+local miscOrig    = setmetatable({}, { __mode = "k" })   -- [decal/quan ao/mesh] = { prop = goc }
+
+----------------------------------------------------------------------
+-- TIEN ICH
+----------------------------------------------------------------------
+local function disconnectAll(list)
+    for i = #list, 1, -1 do
+        local c = list[i]
+        list[i] = nil
+        pcall(function() c:Disconnect() end)
+    end
+end
+
+local function setParent(inst, parent)
+    pcall(function() inst.Parent = parent end)
+end
+
+-- Doi thuoc tinh va nho gia tri cu de tra lai
+local function remember(inst, prop, value)
+    local ok, cur = pcall(function() return inst[prop] end)
+    if not ok then return end
+    pcall(function() inst[prop] = value end)
+    undo[#undo + 1] = function()
+        pcall(function() inst[prop] = cur end)
+    end
+end
+
+-- Mau xam giu nguyen do sang
+local function grayOf(c)
+    local l = c.R * 0.299 + c.G * 0.587 + c.B * 0.114
+    return Color3.new(l, l, l)
+end
+
+----------------------------------------------------------------------
+-- GIAO DIEN (nen den, keo duoc)
+----------------------------------------------------------------------
+local function guiParent()
+    if typeof(gethui) == "function" then
+        local ok, holder = pcall(gethui)
+        if ok and typeof(holder) == "Instance" then return holder end
+    end
+    if pcall(function() return CoreGui:GetChildren() end) then return CoreGui end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function round(obj, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius)
+    c.Parent = obj
+end
+
+local function outline(obj, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Color = color
+    s.Thickness = thickness
+    s.Parent = obj
+    return s
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "NoxHubFixLagV2"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(236, 158)
+main.Position = UDim2.new(0.5, -94, 0, 80)
+main.BackgroundColor3 = BLACK
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+
+-- Thu nhỏ toàn bộ giao diện 20%, không thay đổi chức năng.
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = 0.8
+uiScale.Parent = main
+
+round(main, 12)
+outline(main, Color3.fromRGB(70, 70, 70), 1)
+
+local function makeLabel(text, textSize, color, font, pos, size, align)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Position = pos
+    l.Size = size
+    l.Font = font
+    l.Text = text
+    l.TextColor3 = color
+    l.TextSize = textSize
+    l.TextXAlignment = align or Enum.TextXAlignment.Left
+    l.Parent = main
+    return l
+end
+
+makeLabel("Nox Hub Fix Lag v2", 15, WHITE, Enum.Font.GothamBold,
+    UDim2.fromOffset(14, 10), UDim2.new(1, -28, 0, 20))
+
+local line = Instance.new("Frame")
+line.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+line.BorderSizePixel = 0
+line.Position = UDim2.fromOffset(14, 38)
+line.Size = UDim2.new(1, -28, 0, 1)
+line.Parent = main
+
+makeLabel("FPS", 13, GRAY, Enum.Font.Gotham,
+    UDim2.fromOffset(14, 48), UDim2.new(0.5, -14, 0, 18))
+local fpsValue = makeLabel("...", 14, WHITE, Enum.Font.GothamBold,
+    UDim2.new(0.5, 0, 0, 48), UDim2.new(0.5, -14, 0, 18), Enum.TextXAlignment.Right)
+
+makeLabel("Ping", 13, GRAY, Enum.Font.Gotham,
+    UDim2.fromOffset(14, 70), UDim2.new(0.5, -14, 0, 18))
+local pingValue = makeLabel("...", 14, WHITE, Enum.Font.GothamBold,
+    UDim2.new(0.5, 0, 0, 70), UDim2.new(0.5, -14, 0, 18), Enum.TextXAlignment.Right)
+
+-- Nut trang thai "Fix Lag Completed"
+local btn = Instance.new("TextButton")
+btn.Name = "Status"
+btn.Position = UDim2.fromOffset(14, 98)
+btn.Size = UDim2.new(1, -28, 0, 44)
+btn.AutoButtonColor = false
+btn.BorderSizePixel = 0
+btn.Text = ""
+btn.BackgroundColor3 = Color3.fromRGB(16, 16, 16)
+btn.Parent = main
+round(btn, 10)
+local btnStroke = outline(btn, Color3.fromRGB(70, 70, 70), 1.5)
+
+local statusText = Instance.new("TextLabel")
+statusText.BackgroundTransparency = 1
+statusText.Position = UDim2.fromOffset(38, 0)
+statusText.Size = UDim2.new(1, -46, 1, 0)
+statusText.Font = Enum.Font.GothamBold
+statusText.TextSize = 14
+statusText.TextColor3 = WHITE
+statusText.TextXAlignment = Enum.TextXAlignment.Left
+statusText.Text = "Fixing Lag..."
+statusText.Parent = btn
+
+-- Nut tron nhap nhay (xanh la khi hoan thanh)
+local dot = Instance.new("TextButton")
+dot.Name = "Dot"
+dot.AnchorPoint = Vector2.new(0, 0.5)
+dot.Position = UDim2.new(0, 12, 0.5, 0)
+dot.Size = UDim2.fromOffset(20, 20)
+dot.AutoButtonColor = false
+dot.BorderSizePixel = 0
+dot.Text = ""
+dot.BackgroundColor3 = AMBER
+dot.Parent = btn
+round(dot, 10)
+local dotStroke = outline(dot, AMBER, 3)
+dotStroke.Transparency = 0.5
+
+-- nhap nhay lien tuc (lap vo han, di roi quay lai)
+local blinkInfo = TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, 0)
+TweenService:Create(dot, blinkInfo, { BackgroundTransparency = 0.85 }):Play()
+TweenService:Create(dotStroke, blinkInfo, { Transparency = 1 }):Play()
+
+local function setStatus(mode)
+    local info = TweenInfo.new(0.25)
+    local color, text
+    if mode == "done" then
+        color, text = GREEN, "Fix Lag Completed"
+    elseif mode == "error" then
+        color, text = RED, "Fix Lag Error"
+    else
+        color, text = AMBER, "Fixing Lag..."
+    end
+    statusText.Text = text
+    TweenService:Create(dot, info, { BackgroundColor3 = color }):Play()
+    TweenService:Create(dotStroke, info, { Color = color }):Play()
+    TweenService:Create(btnStroke, info, { Color = (mode == "fixing") and Color3.fromRGB(70, 70, 70) or color }):Play()
+end
+
+-- Hieu ung hat phat ra tu nut trang thai
+local rng = Random.new()
+
+local function burst()
+    local origin = (btn.AbsolutePosition - main.AbsolutePosition) + btn.AbsoluteSize / 2
+    local cx, cy = origin.X, origin.Y
+    for _ = 1, 30 do
+        local size = rng:NextInteger(3, 7)
+        local p = Instance.new("Frame")
+        p.AnchorPoint = Vector2.new(0.5, 0.5)
+        p.Size = UDim2.fromOffset(size, size)
+        p.Position = UDim2.fromOffset(cx, cy)
+        p.BackgroundColor3 = GREEN:Lerp(WHITE, rng:NextNumber(0, 0.6))
+        p.BorderSizePixel = 0
+        p.ZIndex = 10
+        p.Parent = main
+        round(p, 8)
+
+        local angle = rng:NextNumber(0, math.pi * 2)
+        local dist = rng:NextNumber(45, 130)
+        local life = rng:NextNumber(0.45, 0.9)
+        TweenService:Create(p, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(cx + math.cos(angle) * dist, cy + math.sin(angle) * dist),
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(0, 0),
+        }):Play()
+        Debris:AddItem(p, life + 0.2)
+    end
+end
+
+----------------------------------------------------------------------
+-- FPS + PING THAT
+----------------------------------------------------------------------
+local function readPing()
+    local ok, v = pcall(function()
+        return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+    end)
+    if ok and type(v) == "number" and v > 0 then return v end
+
+    ok, v = pcall(function()
+        return Stats.PerformanceStats.Ping:GetValue()
+    end)
+    if ok and type(v) == "number" and v > 0 then return v end
+
+    ok, v = pcall(function() return LocalPlayer:GetNetworkPing() end)
+    if ok and type(v) == "number" and v > 0 then return v * 2000 end
+    return nil
+end
+
+local function startMonitor()
+    local frames, acc = 0, 0
+    uiConns[#uiConns + 1] = RunService.Heartbeat:Connect(function(dt)
+        frames = frames + 1
+        acc = acc + dt
+    end)
+
+    task.spawn(function()
+        while alive do
+            task.wait(0.5)
+            if not alive then break end
+
+            local fps = (acc > 0) and (frames / acc) or 0
+            frames, acc = 0, 0
+            fpsValue.Text = tostring(math.floor(fps + 0.5))
+            fpsValue.TextColor3 = (fps >= 55 and GREEN) or (fps >= 30 and AMBER) or RED
+
+            local ping = readPing()
+            if ping then
+                pingValue.Text = math.floor(ping + 0.5) .. " ms"
+                pingValue.TextColor3 = (ping <= 100 and GREEN) or (ping <= 200 and AMBER) or RED
+            else
+                pingValue.Text = "N/A"
+                pingValue.TextColor3 = GRAY
+            end
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- XOA HIEU UNG (tat + don hat da phat ra; tra lai nguyen ven khi script dung)
+----------------------------------------------------------------------
+local function clearEffect(inst)
+    if CLEARABLE[inst.ClassName] then
+        pcall(inst.Clear, inst)
+    end
+end
+
+local function suppress(inst)
+    local rule = EFFECT_RULES[inst.ClassName]
+    if not rule or effectOrig[inst] then return end
+
+    local orig = {}
+    for prop, value in pairs(rule) do
+        local ok, cur = pcall(function() return inst[prop] end)
+        if ok then
+            orig[prop] = cur
+            pcall(function() inst[prop] = value end)
+        end
+    end
+    effectOrig[inst] = orig
+    clearEffect(inst)
+
+    -- game bat lai thi tat ngay (khong de hieu ung hien len)
+    local key = (rule.Enabled ~= nil and "Enabled") or (rule.Visible ~= nil and "Visible") or nil
+    if key then
+        local off = rule[key]
+        orig.__conn = inst:GetPropertyChangedSignal(key):Connect(function()
+            if on and inst[key] ~= off then
+                pcall(function() inst[key] = off end)
+                clearEffect(inst)
+            end
+        end)
+    end
+end
+
+local function restoreEffects()
+    for inst, orig in pairs(effectOrig) do
+        local c = orig.__conn
+        if c then pcall(function() c:Disconnect() end) end
+        for prop, value in pairs(orig) do
+            if prop ~= "__conn" then
+                pcall(function() inst[prop] = value end)
+            end
+        end
+    end
+    effectOrig = setmetatable({}, { __mode = "k" })
+end
+
+----------------------------------------------------------------------
+-- TO MAU: moi vat the -> xam, MAP -> den (chi hinh anh; vat ly, va cham,
+-- NPC, script deu giu nguyen, khong part nao bi trong suot -> khong xray)
+----------------------------------------------------------------------
+-- Tra ve: model rig chua part | true (nam trong Camera) | nil (khong thuoc rig)
+local function rigOf(part)
+    local p = part.Parent
+    while p and p ~= Workspace do
+        if p:IsA("Camera") then return true end
+        if p:IsA("Model") then
+            local c = rigCache[p]
+            if c == nil then
+                c = p:FindFirstChildOfClass("Humanoid") ~= nil
+                    or p:FindFirstChildOfClass("AnimationController") ~= nil
+                rigCache[p] = c
+            end
+            if c then return p end
+        end
+        p = p.Parent
+    end
+    return nil
+end
+
+local function isPlayerChar(model)
+    return model.Name == LocalPlayer.Name or Players:GetPlayerFromCharacter(model) ~= nil
+end
+
+local function standardRig(model)
+    return model:FindFirstChild("HumanoidRootPart") ~= nil
+        and (model:FindFirstChild("Torso") ~= nil or model:FindFirstChild("UpperTorso") ~= nil)
+end
+
+-- Part gan truc tiep tren nhan vat nguoi choi nhung khong phai than / phu kien / tool
+local function isEffectLikePart(part, model)
+    if not standardRig(model) then return false end
+    local a = part.Parent
+    while a and a ~= model do
+        if a:IsA("Accoutrement") or a:IsA("Tool") then return false end
+        a = a.Parent
+    end
+    if part.Parent == model then return not BODY_PARTS[part.Name] end
+    return true
+end
+
+local function nameLooksLikeEffect(name)
+    local n = name:lower()
+    for _, w in ipairs(EFFECT_WORDS) do
+        if n:find(w, 1, true) then return true end
+    end
+    return n:find("%f[%a]fx%f[%A]") ~= nil
+end
+
+local function inEffectContainer(part)
+    if nameLooksLikeEffect(part.Name) then return true end
+    local p = part.Parent
+    local depth = 0
+    while p and p ~= Workspace and depth < 6 do
+        if nameLooksLikeEffect(p.Name) then return true end
+        p = p.Parent
+        depth = depth + 1
+    end
+    return false
+end
+
+local function isEffectPart(part, rig)
+    if rig then
+        return isPlayerChar(rig) and isEffectLikePart(part, rig)
+    end
+    if part.Material == Enum.Material.ForceField then return true end
+    return inEffectContainer(part)
+end
+
+local function isMapPart(part)
+    if not part.Anchored then return false end
+    local s = part.Size
+    return math.max(s.X, s.Y, s.Z) >= MAP_MIN_SIZE
+end
+
+local function showPart(part, v)
+    if v == true then
+        pcall(function() part.LocalTransparencyModifier = 0 end)
+    else
+        pcall(function() part.Transparency = v end)
+    end
+end
+
+-- An hinh anh cua part hieu ung (khong dong vao vat ly)
+local function hidePartVisual(part)
+    if hiddenParts[part] ~= nil then return end
+
+    if hideMode == "ltm" then
+        if pcall(function() part.LocalTransparencyModifier = 1 end) then
+            hiddenParts[part] = true
+            return
+        end
+        hideMode = "transparency"   -- khong ghi duoc LocalTransparencyModifier -> dung Transparency
+    end
+
+    local ok, cur = pcall(function() return part.Transparency end)
+    if ok then
+        hiddenParts[part] = cur
+        pcall(function() part.Transparency = 1 end)
+    end
+end
+
+local function paintPart(part)
+    if painted[part] then return end
+    local rig = rigOf(part)
+    if rig == true then return end              -- nam trong Camera
+    painted[part] = true
+
+    -- 1) part hieu ung (VFX gan tren nguoi choi / trong thu muc hieu ung) -> an
+    if isEffectPart(part, rig) then
+        hidePartVisual(part)
+        return
+    end
+
+    -- 2) MAP (khong thuoc rig, part neo rat lon) -> den ; con lai -> xam
+    local target = nil
+    if rig == nil and MAP_MODE ~= "off" and isMapPart(part) then
+        if MAP_MODE == "hide" then
+            hidePartVisual(part)
+            return
+        end
+        target = BLACK
+    end
+    if target == nil and not GRAY_OBJECTS then return end
+
+    local okC, c = pcall(function() return part.Color end)
+    if okC then
+        local newC = target or grayOf(c)
+        if newC ~= c then
+            colorOrig[part] = c
+            pcall(function() part.Color = newC end)
+        end
+    end
+
+    local cls = part.ClassName
+    if cls == "UnionOperation" then
+        local okU, u = pcall(function() return part.UsePartColor end)
+        if okU and u == false then
+            unionOrig[part] = false
+            pcall(function() part.UsePartColor = true end)
+        end
+    elseif cls == "MeshPart" and STRIP_TEXTURES then
+        local okT, t = pcall(function() return part.TextureID end)
+        if okT and t ~= "" then
+            meshTexOrig[part] = t
+            pcall(function() part.TextureID = "" end)
+        end
+    end
+end
+
+local function unpaint(part)
+    painted[part] = nil
+
+    local c = colorOrig[part]
+    if c ~= nil then
+        pcall(function() part.Color = c end)
+        colorOrig[part] = nil
+    end
+    local u = unionOrig[part]
+    if u ~= nil then
+        pcall(function() part.UsePartColor = u end)
+        unionOrig[part] = nil
+    end
+    local t = meshTexOrig[part]
+    if t ~= nil then
+        pcall(function() part.TextureID = t end)
+        meshTexOrig[part] = nil
+    end
+    local h = hiddenParts[part]
+    if h ~= nil then
+        showPart(part, h)
+        hiddenParts[part] = nil
+    end
+end
+
+-- Model vua duoc nhan ra la NPC / nhan vat (Humanoid den sau) -> to lai cac part cua no
+local function reclassify(model)
+    for _, d in ipairs(model:GetDescendants()) do
+        if painted[d] and d:IsA("BasePart") then
+            unpaint(d)
+            paintPart(d)
+        end
+    end
+end
+
+-- Decal / Texture / quan ao / mesh: bo texture (nho gia tri goc)
+local function applyMisc(inst, rule)
+    if miscOrig[inst] then return end
+    local orig = {}
+    for prop, value in pairs(rule) do
+        local ok, cur = pcall(function() return inst[prop] end)
+        if ok then
+            orig[prop] = cur
+            pcall(function() inst[prop] = value end)
+        end
+    end
+    miscOrig[inst] = orig
+end
+
+local function restoreVisuals()
+    local n = 0
+    local function step()
+        n = n + 1
+        if n % 3000 == 0 then task.wait() end
+    end
+
+    for part, v in pairs(hiddenParts) do
+        showPart(part, v)
+        step()
+    end
+    for part, c in pairs(colorOrig) do
+        pcall(function() part.Color = c end)
+        step()
+    end
+    for u, v in pairs(unionOrig) do
+        pcall(function() u.UsePartColor = v end)
+        step()
+    end
+    for m, t in pairs(meshTexOrig) do
+        pcall(function() m.TextureID = t end)
+        step()
+    end
+    for inst, orig in pairs(miscOrig) do
+        for prop, value in pairs(orig) do
+            pcall(function() inst[prop] = value end)
+        end
+        step()
+    end
+    for _, e in ipairs(saStash) do
+        setParent(e[1], e[2])
+        step()
+    end
+
+    painted     = setmetatable({}, { __mode = "k" })
+    colorOrig   = setmetatable({}, { __mode = "k" })
+    unionOrig   = setmetatable({}, { __mode = "k" })
+    meshTexOrig = setmetatable({}, { __mode = "k" })
+    hiddenParts = setmetatable({}, { __mode = "k" })
+    miscOrig    = setmetatable({}, { __mode = "k" })
+    saStash     = {}
+end
+
+----------------------------------------------------------------------
+-- XOA ANIMATION (chi tren may ban, KHONG Stop, KHONG tat script)
+-- Ha trong so cac track dang chay ve 0: track van chay dung gio nen
+-- su kien (KeyframeReached, Stopped...) va logic game khong bi anh huong.
+-- Khi script dung: tra trong so cu -> animation tiep tuc dung nhip.
+----------------------------------------------------------------------
+local function isOwnAnimator(a)
+    local char = LocalPlayer.Character
+    if char and a:IsDescendantOf(char) then return true end
+    local cam = Workspace.CurrentCamera
+    if cam and a:IsDescendantOf(cam) then return true end
+    local p = a.Parent
+    while p and p ~= Workspace do
+        if p:IsA("Model") and p.Name == LocalPlayer.Name then return true end
+        p = p.Parent
+    end
+    return false
+end
+
+local function damp(a)
+    for _, t in ipairs(a:GetPlayingAnimationTracks()) do
+        local w = t.WeightTarget
+        if w > 0.001 then
+            trackOrig[t] = w        -- game dat trong so moi -> nho lai roi ha ve 0
+            t:AdjustWeight(0, 0)
+        end
+    end
+end
+
+local function sweepAnimators()
+    local n = #animators
+    local budget = math.min(n, 120)             -- nhieu NPC: chia deu qua cac frame
+    for _ = 1, budget do
+        if animIndex > n then animIndex = 1 end
+        local a = animators[animIndex]
+        if a == nil then break end
+        if a.Parent == nil then
+            table.remove(animators, animIndex)
+            n = n - 1
+        else
+            if STRIP_OWN_ANIMATION or not isOwnAnimator(a) then
+                pcall(damp, a)
+            end
+            animIndex = animIndex + 1
+        end
+    end
+end
+
+local function restoreAnimations()
+    for t, w in pairs(trackOrig) do
+        pcall(function()
+            if t.IsPlaying then t:AdjustWeight(w, 0.15) end
+        end)
+    end
+    trackOrig = setmetatable({}, { __mode = "k" })
+    animators = {}
+    animSeen = setmetatable({}, { __mode = "k" })
+    animIndex = 1
+end
+
+----------------------------------------------------------------------
+-- QUET INSTANCE
+----------------------------------------------------------------------
+local function handle(inst)
+    local cls = inst.ClassName
+    if EFFECT_RULES[cls] then
+        suppress(inst)
+    elseif cls == "Humanoid" or cls == "AnimationController" then
+        local model = inst.Parent
+        if model and model:IsA("Model") and rigCache[model] ~= true then
+            rigCache[model] = true
+            reclassify(model)
+        end
+    elseif cls == "Animator" then
+        if not animSeen[inst] then
+            animSeen[inst] = true
+            animators[#animators + 1] = inst
+        end
+    elseif TEXTURE_RULES[cls] then
+        if STRIP_TEXTURES then applyMisc(inst, TEXTURE_RULES[cls]) end
+    elseif cls == "SurfaceAppearance" then
+        if STRIP_TEXTURES then
+            saStash[#saStash + 1] = { inst, inst.Parent }
+            setParent(inst, nil)
+        end
+    elseif inst:IsA("BasePart") then
+        paintPart(inst)
+    end
+end
+
+local function scanAll()
+    local list = Workspace:GetDescendants()
+    for i = 1, #list do
+        if not alive then return end
+        handle(list[i])
+        if i % 2500 == 0 then task.wait() end
+    end
+    for _, d in ipairs(Lighting:GetDescendants()) do
+        handle(d)
+    end
+end
+
+----------------------------------------------------------------------
+-- DO HOA TOI DA + ANH SANG TRUNG TINH + NEN KHOANG KHONG
+-- (moi thu deu nho gia tri cu de tra lai)
+----------------------------------------------------------------------
+local function tweakGlobals()
+    -- do hoa thap nhat
+    local okR, rs = pcall(function() return settings().Rendering end)
+    if okR and rs then
+        remember(rs, "QualityLevel", Enum.QualityLevel.Level01)
+    end
+
+    -- mo gioi han FPS
+    if UNLOCK_FPS and typeof(setfpscap) == "function" then
+        local orig = 60
+        if typeof(getfpscap) == "function" then
+            local okC, v = pcall(getfpscap)
+            if okC and type(v) == "number" and v > 0 then orig = v end
+        end
+        pcall(setfpscap, 999)
+        undo[#undo + 1] = function() pcall(setfpscap, orig) end
+    end
+
+    -- anh sang: tat bong do, mau anh sang trung tinh (de vat the hien dung mau xam)
+    remember(Lighting, "GlobalShadows", false)
+    for _, prop in ipairs({ "Ambient", "OutdoorAmbient", "ColorShift_Top", "ColorShift_Bottom" }) do
+        local ok, c = pcall(function() return Lighting[prop] end)
+        if ok then remember(Lighting, prop, grayOf(c)) end
+    end
+
+    if MAP_MODE == "off" then return end
+
+    -- nen khoang khong: troi den, bo suong
+    local hasSky = false
+    for _, c in ipairs(Lighting:GetChildren()) do
+        if c:IsA("Atmosphere") then
+            remember(c, "Density", 0)
+            remember(c, "Haze", 0)
+            remember(c, "Glare", 0)
+        elseif c:IsA("Sky") then
+            hasSky = true
+            for _, face in ipairs(SKY_FACES) do remember(c, face, "") end
+            remember(c, "StarCount", 0)
+            remember(c, "CelestialBodiesShown", false)
+        end
+    end
+    if not hasSky then
+        local blank = Instance.new("Sky")
+        for _, face in ipairs(SKY_FACES) do blank[face] = "" end
+        blank.StarCount = 0
+        blank.CelestialBodiesShown = false
+        blank.Parent = Lighting
+        undo[#undo + 1] = function() pcall(function() blank:Destroy() end) end
+    end
+
+    -- Terrain (la MAP): to den, KHONG xoa nen van di / dung duoc binh thuong
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if terrain then
+        for _, name in ipairs(TERRAIN_MATERIALS) do
+            local okM, mat = pcall(function() return Enum.Material[name] end)
+            if okM and mat then
+                local okG, cur = pcall(function() return terrain:GetMaterialColor(mat) end)
+                if okG then
+                    pcall(function() terrain:SetMaterialColor(mat, BLACK) end)
+                    undo[#undo + 1] = function()
+                        pcall(function() terrain:SetMaterialColor(mat, cur) end)
+                    end
+                end
+            end
+        end
+        remember(terrain, "WaterTransparency", 1)
+        remember(terrain, "WaterReflectance", 0)
+        remember(terrain, "WaterWaveSize", 0)
+        remember(terrain, "WaterWaveSpeed", 0)
+        remember(terrain, "Decoration", false)
+    end
+end
+
+----------------------------------------------------------------------
+-- FIX LAG (tu dong chay mot lan khi bat script)
+----------------------------------------------------------------------
+local function applyFix()
+    on = true
+
+    tweakGlobals()
+
+    conns[#conns + 1] = Workspace.DescendantAdded:Connect(function(d)
+        if on then handle(d) end
+    end)
+    conns[#conns + 1] = Lighting.DescendantAdded:Connect(function(d)
+        if on then handle(d) end
+    end)
+    conns[#conns + 1] = RunService.Heartbeat:Connect(function()
+        if on then pcall(sweepAnimators) end
+    end)
+
+    -- hieu ung nam trong giao dien (ViewportFrame, BillboardGui...)
+    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if pg then
+        for _, d in ipairs(pg:GetDescendants()) do
+            if EFFECT_RULES[d.ClassName] then suppress(d) end
+        end
+        conns[#conns + 1] = pg.DescendantAdded:Connect(function(d)
+            if on and EFFECT_RULES[d.ClassName] then suppress(d) end
+        end)
+    end
+
+    scanAll()
+end
+
+local function revertFix()
+    on = false
+    disconnectAll(conns)
+
+    restoreAnimations()          -- tra animation truoc (nhanh nhat)
+    for i = #undo, 1, -1 do
+        pcall(undo[i])
+    end
+    undo = {}
+    restoreEffects()
+    restoreVisuals()
+end
+
+----------------------------------------------------------------------
+-- KEO THA (chuot + cam ung)
+----------------------------------------------------------------------
+local dragging, dragMoved = false, false
+local dragStart, startPos, dragInput
+
+local function isPress(i)
+    return i.UserInputType == Enum.UserInputType.MouseButton1
+        or i.UserInputType == Enum.UserInputType.Touch
+end
+
+local function beginDrag(input)
+    if not isPress(input) then return end
+    if dragging and dragInput == input then return end
+    dragging = true
+    dragMoved = false
+    dragInput = input
+    dragStart = input.Position
+    startPos = main.AbsolutePosition
+    local c
+    c = input.Changed:Connect(function()
+        if input.UserInputState == Enum.UserInputState.End then
+            dragging = false
+            c:Disconnect()
+        end
+    end)
+end
+
+uiConns[#uiConns + 1] = main.InputBegan:Connect(beginDrag)
+uiConns[#uiConns + 1] = btn.InputBegan:Connect(beginDrag)
+uiConns[#uiConns + 1] = dot.InputBegan:Connect(beginDrag)
+
+uiConns[#uiConns + 1] = UserInputService.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if dragInput.UserInputType == Enum.UserInputType.Touch then
+        if input ~= dragInput then return end
+    elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
+        return
+    end
+
+    local d = input.Position - dragStart
+    if d.Magnitude > 6 then dragMoved = true end
+
+    local vp, sz = gui.AbsoluteSize, main.AbsoluteSize
+    local x = math.clamp(startPos.X + d.X, 0, math.max(0, vp.X - sz.X))
+    local y = math.clamp(startPos.Y + d.Y, 0, math.max(0, vp.Y - sz.Y))
+    main.Position = UDim2.fromOffset(x, y)
+end)
+
+local function onTap()
+    if dragMoved then      -- vua keo xong -> khong tinh la bam nut
+        dragMoved = false
+        return
+    end
+    burst()
+end
+uiConns[#uiConns + 1] = btn.Activated:Connect(onTap)
+uiConns[#uiConns + 1] = dot.Activated:Connect(onTap)
+
+----------------------------------------------------------------------
+-- DON DEP KHI CHAY LAI SCRIPT + KHOI DONG
+----------------------------------------------------------------------
+local function shutdown()
+    alive = false
+    if on then pcall(revertFix) end
+    disconnectAll(uiConns)
+    pcall(function() gui:Destroy() end)
+    if ENV.__NoxFixLagStop == shutdown then ENV.__NoxFixLagStop = nil end
+end
+ENV.__NoxFixLagStop = shutdown
+
+gui.Parent = guiParent()
+setStatus("fixing")
+startMonitor()
+
+-- tu dong fix lag khi bat script
+task.spawn(function()
+    local ok, err = pcall(applyFix)
+    if not alive then return end
+    if ok then
+        setStatus("done")
+        burst()
+    else
+        warn("[NoxHub] " .. tostring(err))
+        setStatus("error")
+    end
+end)
